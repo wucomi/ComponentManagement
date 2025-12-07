@@ -1,0 +1,95 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id 'java-library'
+    id 'org.jetbrains.kotlin.jvm'
+    id 'groovy'
+    id 'java-gradle-plugin'
+    id 'maven-publish'
+}
+
+// 定义常量
+def LIB_GROUP = 'com.hm.component'
+def LIB_VERSION = '1.0.0'
+
+dependencies {
+    compileOnly gradleApi()
+    compileOnly localGroovy()
+    // AGP 版本号
+    compileOnly "com.android.tools.build:gradle:8.6.0"
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8'
+    // JGit依赖用于Git操作
+    implementation 'org.eclipse.jgit:org.eclipse.jgit:6.7.0.202309050840-r'
+    implementation 'org.eclipse.jgit:org.eclipse.jgit.ssh.jsch:6.7.0.202309050840-r'
+
+    testImplementation gradleTestKit()
+}
+
+//java-gradle-plugin配置
+//配置插件
+gradlePlugin {
+    plugins {
+        ComponentManagement {
+            id = 'com.hm.component.management' //插件id
+            implementationClass = 'com.hm.component.ComponentManagementPlugin' //插件实现类
+        }
+    }
+}
+
+// maven-publish配置
+group = LIB_GROUP
+version = LIB_VERSION
+description = 'Component Management Plugin'
+tasks.register('sourcesJar', Jar) {
+    from sourceSets.main.java.srcDirs
+    archiveClassifier.set('sources')
+}
+afterEvaluate {
+    publishing {
+        publications {
+            //定义出版物
+            componentManagement(MavenPublication) {
+                artifactId 'management'
+                from components.java
+                artifact sourcesJar
+            }
+        }
+        repositories {
+            //本地仓库
+            maven {
+                //默认本地maven仓库路径是$USER_HOME/.m2/repository
+                url uri('../.m2/repository')
+            }
+            //远程仓库
+            maven {
+                url 'https://jitpack.io'
+                credentials {
+                    username project.findProperty("jitpack.username")
+                    password project.findProperty("jitpack.password")
+                }
+            }
+        }
+    }
+}
+
+sourceSets {
+    main {
+        groovy {
+            srcDir 'src/main/groovy'
+        }
+        kotlin {
+            srcDir 'src/main/kotlin'
+        }
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_11
+    }
+}

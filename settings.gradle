@@ -1,0 +1,45 @@
+pluginManagement {
+    repositories {
+        maven {
+            url uri('./.m2/repository')
+        }
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+//plugins {
+//    id 'com.hm.component.management' version '1.0.0'
+//}
+//
+//componentManagement {
+//    group {
+//        repository('SmartNetwork') {
+//            git {
+//                url "git@github.com:wucomi/smart-network.git"
+//                branch "master"
+//            }
+//        }
+//        module "hik"
+//        path "D:\\workspace/components"
+//    }
+//}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "ComponentManagement"
+include ':app'
+include ':plugin'
