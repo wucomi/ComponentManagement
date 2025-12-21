@@ -1,6 +1,7 @@
 package com.hm.component
 
 import com.jcraft.jsch.JSch
+import com.jcraft.jsch.Session
 import org.eclipse.jgit.api.CloneCommand
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.PullCommand
@@ -8,6 +9,7 @@ import org.eclipse.jgit.transport.SshSessionFactory
 import org.eclipse.jgit.transport.SshTransport
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import org.eclipse.jgit.transport.ssh.jsch.JschConfigSessionFactory
+import org.eclipse.jgit.transport.ssh.jsch.OpenSshConfig
 import org.eclipse.jgit.util.FS
 import org.gradle.api.initialization.Settings
 import java.io.File
@@ -16,29 +18,48 @@ import java.io.File
  * Git仓库管理器
  */
 class GitRepositoryManager(private val group: ComponentGroup, private val settings: Settings) {
-
-    private fun configureSshTransport(credentials: GitCredentials): Boolean {
-        if (credentials.privateKeyPath != null) {
-            val sshSessionFactory = object : JschConfigSessionFactory() {
-                override fun createDefaultJSch(fs: FS?): JSch {
-                    val jsch = super.createDefaultJSch(fs)
-                    // 如果有私钥路径，添加身份
-                    LogManager.debug(
-                        "Configuring SSH transport: privateKeyPath={}, passphrase={}",
-                        credentials.privateKeyPath,
-                        if (credentials.passphrase != null) "****" else null
-                    )
-                    credentials.privateKeyPath?.let { keyPath ->
-                        val passphrase = credentials.passphrase
-                        jsch.addIdentity(keyPath, passphrase)
-                    }
-                    return jsch
-                }
+    init {
+        JSch.setLogger(object : com.jcraft.jsch.Logger {
+            override fun isEnabled(level: Int): Boolean {
+                return true
             }
-            SshSessionFactory.setInstance(sshSessionFactory)
-            return true
+
+            override fun log(level: Int, message: String) {
+                LogManager.debug("JSch log: $message")
+            }
+        })
+    }
+
+    private fun configureSshTransport(credentials: GitCredentials?) {
+        val sshSessionFactory = object : JschConfigSessionFactory() {
+            override fun configure(hc: OpenSshConfig.Host?, session: Session?) {
+                super.configure(hc, session)
+                // 设置 SSH 客户端在连接远程服务器时不进行严格的主机密钥检查
+                session?.setConfig("StrictHostKeyChecking", "no")
+            }
+
+            override fun createDefaultJSch(fs: FS?): JSch {
+                val jsch = super.createDefaultJSch(fs)
+                // 如果有私钥路径，添加身份
+                LogManager.debug(
+                    "Configuring SSH transport: privateKeyPath={}, passphrase={}",
+                    credentials?.privateKeyPath,
+                    if (credentials?.passphrase != null) "****" else null
+                )
+                val passphrase = credentials?.passphrase
+                listOf("/.ssh/id_rsa","/.ssh/id_ecdsa", "/.ssh/id_ed25519").forEach {
+                    val path = "${System.getProperty("user.home")}$it"
+                    if (File(path).exists()) {
+                        jsch.addIdentity(path, passphrase)
+                    }
+                }
+                credentials?.privateKeyPath?.let {
+                    jsch.addIdentity(it, passphrase)
+                }
+                return jsch
+            }
         }
-        return false
+        SshSessionFactory.setInstance(sshSessionFactory)
     }
 
     private fun isSshUrl(url: String): Boolean {
@@ -56,6 +77,7 @@ class GitRepositoryManager(private val group: ComponentGroup, private val settin
         } else {
             File(settings.rootDir, targetPath.path).absolutePath
         }
+        LogManager.info("settings.rootDir: {}", settings.rootDir)
         val repoDir = File(basePath, repoName)
 
         try {
@@ -79,23 +101,25 @@ class GitRepositoryManager(private val group: ComponentGroup, private val settin
             .setDirectory(repoDir)
 
         // 设置凭证
-        gitConfig.credentials?.let { creds ->
-            if (creds.username != null && creds.password != null) {
-                cloneCommand.setCredentialsProvider(
-                    UsernamePasswordCredentialsProvider(creds.username, creds.password)
-                )
-                LogManager.debug("Credentials configured for HTTPS authentication: {}", url)
-            } else if (isSshUrl(url)) {
-                // SSH URL且有SSH凭证，配置SSH传输
-                configureSshTransport(creds)
-                cloneCommand.setTransportConfigCallback { transport ->
-                    if (transport is SshTransport) {
-                        // SSH配置已通过SshSessionFactory设置
-                        LogManager.debug("SSH transport configured for: {}", url)
-                    }
+        val credentials = gitConfig.credentials
+
+        if (credentials?.username != null && credentials.password != null) {
+            cloneCommand.setCredentialsProvider(
+                UsernamePasswordCredentialsProvider(credentials.username, credentials.password)
+            )
+            LogManager.debug("Credentials configured for HTTPS authentication: {}", url)
+        } else {
+            LogManager.debug("No credentials configured for: {}", url)
+        }
+
+        if (isSshUrl(url)) {
+            // SSH URL且有SSH凭证，配置SSH传输
+            configureSshTransport(credentials)
+            cloneCommand.setTransportConfigCallback { transport ->
+                if (transport is SshTransport) {
+                    // SSH配置已通过SshSessionFactory设置
+                    LogManager.debug("SSH transport configured for: {}", url)
                 }
-            } else {
-                LogManager.debug("No credentials configured for: {}", url)
             }
         }
 
@@ -119,6 +143,7 @@ class GitRepositoryManager(private val group: ComponentGroup, private val settin
         LogManager.info("Repository cloned successfully: {}", repoDir)
     }
 
+
     private fun updateRepository(repoDir: File, gitConfig: GitConfig) {
         LogManager.info("Updating repository: {}", repoDir)
 
@@ -126,25 +151,20 @@ class GitRepositoryManager(private val group: ComponentGroup, private val settin
             val pullCommand: PullCommand = git.pull()
 
             // 设置凭证
-            gitConfig.credentials?.let { creds ->
-                if (creds.username != null && creds.password != null) {
-                    pullCommand.setCredentialsProvider(
-                        UsernamePasswordCredentialsProvider(creds.username, creds.password)
-                    )
-                } else {
-                    // 检查是否为SSH URL（通过仓库的remote URL判断）
-                    val remoteUrl = git.repository.config.getString("remote", "origin", "url")
-                    if (remoteUrl != null && isSshUrl(remoteUrl)) {
-                        // SSH URL，配置SSH传输
-                        configureSshTransport(creds)
-                        pullCommand.setTransportConfigCallback { transport ->
-                            if (transport is SshTransport) {
-                                // SSH配置已通过SshSessionFactory设置
-                                LogManager.debug("SSH transport configured for: {}", remoteUrl)
-                            }
-                        }
-                    } else {
-                        LogManager.debug("No SSH configuration needed for: {}", remoteUrl)
+            val credentials = gitConfig.credentials
+            if (credentials?.username != null && credentials.password != null) {
+                pullCommand.setCredentialsProvider(
+                    UsernamePasswordCredentialsProvider(credentials.username, credentials.password)
+                )
+            }
+            val remoteUrl = git.repository.config.getString("remote", "origin", "url")
+            if (remoteUrl != null && isSshUrl(remoteUrl)) {
+                // SSH URL，配置SSH传输
+                configureSshTransport(credentials)
+                pullCommand.setTransportConfigCallback { transport ->
+                    if (transport is SshTransport) {
+                        // SSH配置已通过SshSessionFactory设置
+                        LogManager.debug("SSH transport configured for: {}", remoteUrl)
                     }
                 }
             }

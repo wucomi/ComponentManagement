@@ -21,32 +21,23 @@ object LogManager {
      * 检查日志是否启用
      */
     private val isEnabled: Boolean
-        get() = System.getenv(LOG_ENABLED_KEY)?.toBoolean() == true ||
-                System.getProperty("com.hm.component.plugin.logging.enabled")?.toBoolean() == true
+        get() = true
 
     /**
      * 获取当前日志级别
      */
     private val currentLevel: LogLevel
-        get() {
-            val levelStr = System.getenv(LOG_LEVEL_KEY)
-                ?: System.getProperty("com.hm.component.plugin.logging.level") ?: "INFO"
-            return try {
-                LogLevel.valueOf(levelStr.uppercase())
-            } catch (e: IllegalArgumentException) {
-                LogLevel.INFO
-            }
-        }
+        get() = LogLevel.DEBUG
 
     fun debug(message: String, vararg args: Any?) {
         if (isEnabled && LogLevel.DEBUG >= currentLevel) {
-            logger.debug(formatMessage(message), *args)
+            logger.lifecycle(formatMessage(message), *args)
         }
     }
 
     fun info(message: String, vararg args: Any?) {
         if (isEnabled && LogLevel.INFO >= currentLevel) {
-            logger.info(formatMessage(message), *args)
+            logger.lifecycle(formatMessage(message), *args)
         }
     }
 

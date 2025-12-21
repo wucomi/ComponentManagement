@@ -12,8 +12,6 @@ class DependencyConfigManager(
 ) {
 
     fun configureDependency(repoName: String, repoConfig: ComponentRepository) {
-        repoConfig.gitConfig ?: throw IllegalArgumentException("Git config is required for $repoName")
-
         // 确定仓库路径
         val basePath = group.path ?: "./components"
         val repoDir = File(basePath, repoName)
@@ -32,6 +30,7 @@ class DependencyConfigManager(
                     val substitutionRule = "${group.module}.$repoName:$it:1.0.0"
                     substitution.substitute(substitution.module(substitutionRule))
                         .using(substitution.project(":$it"))
+                    LogManager.debug("Substitution rule: {} -> {}", substitutionRule, it)
                 }
                 repoConfig.dependencySubstitutionAction?.let { it(substitution) }
             }

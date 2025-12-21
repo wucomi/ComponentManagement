@@ -1,34 +1,40 @@
 package com.hm.component
 
 import org.gradle.api.GradleException
-import org.gradle.api.Project
-import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 
 class GradleModuleParser {
 
-    /**
-     * 获取子构建所有有效模块
-     * @param repoDir 子构建根目录
-     */
     fun loadModules(repoDir: File): List<String> {
         try {
             val settingsFile = File(repoDir, "settings.gradle")
             val settingsKtsFile = File(repoDir, "settings.gradle.kts")
-            if (!settingsFile.exists() && !settingsKtsFile.exists()) {
+
+            val settingsContent = if (settingsFile.exists()) {
+                settingsFile.readText()
+            } else if (settingsKtsFile.exists()) {
+                settingsKtsFile.readText()
+            } else {
                 LogManager.warn("No settings file found in build directory: {}", repoDir.absolutePath)
                 return emptyList()
             }
 
-            val rootProject: Project = ProjectBuilder.builder()
-                .withProjectDir(repoDir)
-                .build()
+            val cleanedContent = settingsContent
+                .replace(Regex("//.*"), "") // 移除单行注释
+                .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "") // 移除多行注释
 
             val modules = mutableListOf<String>()
-            rootProject.subprojects.forEach { subProject ->
-                val module = subProject.name
-                modules.add(module)
-                LogManager.debug("Found module: {}", module)
+            cleanedContent.lines().forEach { line ->
+                LogManager.debug("Processing line: {}", line)
+                val includePattern = Regex(" *include +(':.+')( *, *':.+')*")
+                val matchResult = includePattern.matches(line)
+                LogManager.debug("Match result: {}", matchResult)
+                if (matchResult) {
+                    val matchModules = line.removeRange(0 until line.indexOfFirst { it == ':' })
+                        .split(",")
+                        .map { it.trim().removePrefix(":").removeSuffix("'") }
+                    modules.addAll(matchModules)
+                }
             }
 
             LogManager.info("Loaded {} modules from {}: {}", modules.size, repoDir.name, modules)

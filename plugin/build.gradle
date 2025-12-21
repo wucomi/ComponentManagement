@@ -19,8 +19,8 @@ dependencies {
     compileOnly "com.android.tools.build:gradle:8.6.0"
     implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8'
     // JGit依赖用于Git操作
-    implementation 'org.eclipse.jgit:org.eclipse.jgit:6.7.0.202309050840-r'
-    implementation 'org.eclipse.jgit:org.eclipse.jgit.ssh.jsch:6.7.0.202309050840-r'
+    implementation 'org.eclipse.jgit:org.eclipse.jgit:7.5.0.202512021534-r'
+    implementation 'org.eclipse.jgit:org.eclipse.jgit.ssh.jsch:7.5.0.202512021534-r'
 
     testImplementation gradleTestKit()
 }
